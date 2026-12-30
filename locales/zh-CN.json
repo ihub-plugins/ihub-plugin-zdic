@@ -17,5 +17,6 @@
   "cli.search_results": "  搜索结果：{items}",
   "cli.error": "  错误：{message}",
   "cli.definitions": "  释义",
-  "cli.english": "  英译 {text}"
+  "cli.english": "  英译 {text}",
+  "cli.text.more_defs": "… 共 {count} 条释义（--json 查看全部）"
 }

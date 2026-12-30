@@ -19,5 +19,37 @@
   "idle_timeout_seconds": 120,
   "api_prefixes": [
     "/api/zdic"
-  ]
+  ],
+  "cli": {
+    "command": "zdic",
+    "help": {
+      "en": "Look up a Chinese character or word on Zdic",
+      "zh-CN": "在汉典查询字词读音与释义"
+    },
+    "method": "GET",
+    "path": "/api/zdic",
+    "params": [
+      {
+        "name": "words",
+        "key": "q",
+        "positional": true,
+        "nargs": "*",
+        "join": " ",
+        "help": {
+          "en": "Word or characters to look up",
+          "zh-CN": "要查询的字或词"
+        }
+      },
+      {
+        "name": "traditional",
+        "short": "t",
+        "type": "bool",
+        "default": false,
+        "help": {
+          "en": "Look up traditional Chinese form",
+          "zh-CN": "查询繁体字形"
+        }
+      }
+    ]
+  }
 }

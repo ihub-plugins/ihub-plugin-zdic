@@ -88,7 +88,7 @@ func newHandler(client *zdicClient) http.Handler {
 			})
 			return
 		}
-		kit.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+		kit.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res, "text": zdicResultText(res, locale)})
 	})
 
 	mux.HandleFunc("GET /api/zdic/assets/{name...}", serveAsset)

@@ -17,5 +17,6 @@
   "cli.search_results": "  search results: {items}",
   "cli.error": "  error: {message}",
   "cli.definitions": "  definitions",
-  "cli.english": "  English {text}"
+  "cli.english": "  English {text}",
+  "cli.text.more_defs": "... {count} definitions total (--json for all fields)"
 }
