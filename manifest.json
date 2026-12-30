@@ -1,6 +1,6 @@
 {
   "id": "zdic",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "name": {
     "en": "Zdic",
     "zh-CN": "汉典"
@@ -10,7 +10,9 @@
     "zh-CN": "查字词读音、部首笔画与释义"
   },
   "icon": "search",
-  "command": ["./zdic"],
+  "command": [
+    "./zdic"
+  ],
   "transport": "auto",
   "panel": "panel",
   "cache_ttl_seconds": 60,
