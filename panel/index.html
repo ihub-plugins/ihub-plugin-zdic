@@ -57,6 +57,22 @@
   .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor;
     border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -1px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* Launcher quick panel mode (?surface=launcher): hosted inside ihub's NSPanel. */
+  html[data-surface="launcher"] body { padding: 2px 4px; }
+  html[data-surface="launcher"] form { display: none !important; }
+  html[data-surface="launcher"] input[type="text"] { padding: 6px 9px; font-size: 14px; }
+  html[data-surface="launcher"] button { padding: 6px 11px; font-size: 13px; }
+  html[data-surface="launcher"] #hint { font-size: 12px; margin-top: 3px; }
+  html[data-surface="launcher"] #out { max-height: 300px; overflow-y: auto; }
+  html[data-surface="launcher"] .quick-bar button { padding: 4px 10px !important; font-size: 12px !important; }
+  html[data-surface="launcher"] .result { margin-top: 6px; }
+  html[data-surface="launcher"] .word h2 { font-size: 20px; }
+  html[data-surface="launcher"] table.meta { font-size: 12px; margin-top: 6px; }
+  html[data-surface="launcher"] ol.defs { font-size: 13px; line-height: 1.45; margin-top: 6px; }
+  html[data-surface="launcher"] .defs-label { margin-top: 6px !important; }
+  .quick-bar { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: nowrap; }
+  .quick-bar button.secondary { background: var(--chip); color: var(--fg); border-color: var(--line); }
+  .quick-status { color: var(--muted); font-size: 12px; margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -66,6 +82,7 @@
     <label class="trad"><input id="t" type="checkbox"> <span id="tlabel"></span></label>
   </form>
   <div id="hint" class="hint"></div>
+  <div id="quickBar" class="quick-bar" hidden></div>
   <div id="out"></div>
 
 <script>
@@ -76,7 +93,7 @@ const STRINGS = {
     empty: 'Tip: pinyin, radicals, stroke counts, rare characters and archaic senses all come from real Zdic data — this is not something to ask a model.',
     notFound: 'Zdic has no entry for “{word}”', searchOnZdic: 'Search on Zdic',
     source: 'Original Zdic entry', english: 'English', definitions: 'Definitions',
-    failed: 'Lookup failed',
+    failed: 'Lookup failed', pasteDef: 'Paste entry ⌘↵', copyDef: 'Copy', copied: 'Copied', pasteHint: 'Type above: pause to auto-lookup, Enter to look up now · ⌘O full panel',
   },
   'zh-CN': {
     placeholder: '输入一个字或词，回车查询（例：你 / 一鼓作气）',
@@ -84,7 +101,7 @@ const STRINGS = {
     empty: '提示：拼音、部首、笔画、生僻字与古义都来自汉典真实数据 —— 这类信息不该问模型。',
     notFound: '汉典未收录「{word}」', searchOnZdic: '到汉典搜索',
     source: '汉典原文', english: '英译', definitions: '释义',
-    failed: '查询失败',
+    failed: '查询失败', pasteDef: '粘贴释义 ⌘↵', copyDef: '复制', copied: '已复制', pasteHint: '直接在上方输入：停顿自动查 / 回车立即查 · ⌘O 完整面板',
   },
 };
 let lang = 'en';
@@ -99,7 +116,8 @@ function paint() {
   $('q').placeholder = t('placeholder');
   $('go').textContent = t('search');
   $('tlabel').textContent = t('traditional');
-  if (!lastWord) $('hint').textContent = t('empty');
+  if (!lastWord) $('hint').textContent = isLauncher ? t('pasteHint') : t('empty');
+  paintQuickBar();
 }
 function errorBox(message, hint) {
   return `<div class="error"><strong>${esc(message)}</strong>${hint ? `<span class="muted">${esc(hint)}</span>` : ''}</div>`;
@@ -107,30 +125,84 @@ function errorBox(message, hint) {
 
 let busy = false;
 let lastWord = '';
+let lastText = '';
+const qpParams = new URLSearchParams(location.search);
+const isLauncher = qpParams.get('surface') === 'launcher';
+if (isLauncher) document.documentElement.dataset.surface = 'launcher';
+const parentOrigin = (() => {
+  try {
+    if (location.ancestorOrigins && location.ancestorOrigins[0]) return location.ancestorOrigins[0];
+    return new URL(document.referrer).origin || '*';
+  } catch { return '*'; }
+})();
+const tellHost = (msg) => { if (window.parent !== window) window.parent.postMessage(msg, parentOrigin); };
 
+function paintQuickBar() {
+  const bar = $('quickBar');
+  if (!isLauncher || !lastText) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = `<button type="button" data-act="paste"></button><button type="button" class="secondary" data-act="copy"></button><span class="quick-status" id="qStatus"></span>`;
+  bar.querySelector('[data-act="paste"]').textContent = t('pasteDef');
+  bar.querySelector('[data-act="copy"]').textContent = t('copyDef');
+}
+(function bindQuickBarOnce() {
+  $('quickBar').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-act]');
+    if (!btn || !lastText) return;
+    if (btn.dataset.act === 'paste') {
+      tellHost({ type: 'ihub:paste', text: lastText, auto_paste: true });
+    } else {
+      tellHost({ type: 'ihub:copy', text: lastText });
+      const st = $('qStatus');
+      if (st) st.textContent = t('copied');
+    }
+  });
+})();
+
+let reqSeq = 0;
+let lastLookupKey = '';
+let lastLookupAt = 0;
+let stageTimer = null;
 async function lookup(word, traditional) {
-  if (busy || !word.trim()) return;
+  word = String(word || '').trim();
+  if (!word) return;
+  const key = word + '\u0000' + (traditional ? '1' : '0');
+  lastLookupKey = key; lastLookupAt = Date.now();
+  const mySeq = ++reqSeq;
   busy = true; lastWord = word;
+  if (!isLauncher) lastText = '';
+  paintQuickBar();
   $('go').disabled = true;
   $('go').innerHTML = `<span class="spinner"></span>`;
   $('hint').textContent = t('searching');
-  $('out').innerHTML = '';
+  if (!(isLauncher && $('out').querySelector('.result'))) $('out').innerHTML = '';
   try {
     const url = `/api/zdic?q=${encodeURIComponent(word)}${traditional ? '&traditional=true' : ''}`;
     const res = await fetch(url, { headers: { Accept: 'application/json' } });
     const body = await res.json().catch(() => ({}));
+    if (mySeq !== reqSeq) return;
     if (!res.ok || body.ok === false) {
+      lastText = '';
       $('out').innerHTML = errorBox(body.error || t('failed'), body.hint || '');
     } else {
+      lastText = body.text || '';
       $('out').innerHTML = render(body.result || {});
     }
+    paintQuickBar();
     $('hint').textContent = '';
   } catch (e) {
+    if (mySeq !== reqSeq) return;
     $('out').innerHTML = errorBox(t('failed'), String(e));
   } finally {
-    busy = false;
-    $('go').disabled = false;
-    $('go').textContent = t('search');
+    if (mySeq === reqSeq) {
+      busy = false;
+      $('go').disabled = false;
+      $('go').textContent = t('search');
+    }
   }
 }
 
@@ -182,8 +254,50 @@ function applyTheme(theme) {
 window.addEventListener('message', (e) => {
   if (e.source !== window.parent) return;
   const m = e.data;
-  if (m && typeof m === 'object' && m.type === 'ihub:theme') applyTheme(m.theme);
+  if (m && typeof m === 'object') {
+    if (m.type === 'ihub:theme') applyTheme(m.theme);
+    if (m.type === 'ihub:focus-input') { $('q').focus(); }
+    if (m.type === 'ihub:init') {
+      applyTheme(m.theme);
+      if ((m.lang === 'en' || m.lang === 'zh-CN') && m.lang !== lang) applyLang(m.lang);
+    }
+    if (m.type === 'ihub:query-change' && isLauncher) {
+      const word = String((m.slots && m.slots.words) || m.query || '').trim();
+      const trad = m.flags && m.flags.traditional !== undefined ? Boolean(m.flags.traditional) : $('t').checked;
+      if (stageTimer) clearTimeout(stageTimer);
+      if (!word) {
+        reqSeq++;
+        lastText = ''; lastWord = ''; paintQuickBar();
+        $('out').innerHTML = ''; $('hint').textContent = t('pasteHint');
+      } else {
+        stageTimer = setTimeout(() => lookup(word, trad), 300);
+      }
+    }
+    if (m.type === 'ihub:command-submit' && isLauncher) {
+      const word = String((m.slots && m.slots.words) || m.query || '').trim();
+      const trad = m.flags && m.flags.traditional !== undefined ? Boolean(m.flags.traditional) : $('t').checked;
+      if (stageTimer) clearTimeout(stageTimer);
+      if (!word) return;
+      const key = word + '\u0000' + (trad ? '1' : '0');
+      if (key === lastLookupKey && Date.now() - lastLookupAt < 700) return;
+      lookup(word, trad);
+    }
+  }
 });
+if (isLauncher) {
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tellHost({ type: 'ihub:back' }); return; }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      if (lastText) tellHost({ type: 'ihub:paste', text: lastText, auto_paste: true });
+      else lookup($('q').value, $('t').checked);
+    }
+  }, true);
+  window.addEventListener('load', () => {
+    tellHost({ type: 'ihub:ready' });
+    setTimeout(() => { $('q').focus(); $('q').select(); }, 40);
+  });
+}
 
 (async () => {
   try {
