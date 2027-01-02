@@ -76,6 +76,7 @@
   .quick-bar button.secondary { background: var(--chip); color: var(--fg); border-color: var(--line); }
   .quick-status { color: var(--muted); font-size: 12px; margin-left: 4px; }
 </style>
+<script>/* Panel-only width cap; skip launcher quick-panel surface. */(function(){if(new URLSearchParams(location.search).get("surface")==="launcher")return;var s=document.createElement("style");s.id="ihb-page-width";s.textContent="body > #f, body > #hint, body > #quickBar, body > #out { max-width: 960px; margin-left: auto; margin-right: auto; box-sizing: border-box; }";document.head.appendChild(s);})();</script>
 </head>
 <body>
   <form id="f">
